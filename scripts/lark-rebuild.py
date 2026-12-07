@@ -3,6 +3,7 @@
 
 Re-copies the upstream Lark skills from ~/.agents/skills/lark-* into
 plugins/lark/skills/, injects the Cowork execution note into each SKILL.md,
+preserves the project-maintained legacy routing skills,
 regenerates the skills table in plugins/lark/README.md, updates the plugin
 version in plugins/lark/.claude-plugin/plugin.json, and runs
 scripts/sync-plugins.sh to propagate the metadata to marketplace.json and
@@ -21,9 +22,9 @@ Path-agnostic: derives the repo root from this script's own location, so it
 works on any machine/clone. Skill source defaults to ~/.agents/skills and can
 be overridden with LARK_SKILLS_SRC.
 
-Note: files under plugins/lark/skills/ are overwritten wholesale on every
-run. Local fixes to skill content (e.g. repaired links) do not survive a
-rebuild -- apply fixes that must persist in the upstream larksuite/cli repo.
+Note: upstream-managed files under plugins/lark/skills/ are overwritten on
+every run. Only the compatibility skills and explicit normalizations declared
+in this script survive; other persistent fixes belong in the upstream repo.
 """
 import argparse
 import json
@@ -32,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))           # .../scripts
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -46,6 +48,10 @@ SKILLS_LIST_START = "<!-- SKILLS_LIST_START -->"
 SKILLS_LIST_END = "<!-- SKILLS_LIST_END -->"
 
 BANNER_MARK = "<!-- cowork-exec-note -->"
+COMPAT_SKILLS = ("lark-minutes", "lark-vc", "lark-vc-agent")
+NORMALIZE_TRAILING_WHITESPACE = (
+    "lark-base/references/lark-base-workflow-schema.md",
+)
 BANNER = f"""{BANNER_MARK}
 > **⚙️ Cowork / Claude Desktop 执行环境说明（自动注入）**
 >
@@ -75,6 +81,18 @@ def inject(skill_md):
     with open(skill_md, "w", encoding="utf-8") as f:
         f.write(txt)
     return True
+
+
+def normalize_trailing_whitespace(path):
+    """Remove upstream trailing spaces from selected text files."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    trailing_newline = text.endswith("\n")
+    normalized = "\n".join(line.rstrip(" \t") for line in text.splitlines())
+    if trailing_newline:
+        normalized += "\n"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(normalized)
 
 def read_frontmatter(skill_md):
     """Extract top-level key: value pairs (incl. block scalars) from YAML frontmatter."""
@@ -160,24 +178,44 @@ def main():
     if not os.path.isfile(SYNC_SCRIPT):
         sys.exit(f"sync script not found: {SYNC_SCRIPT}")
 
-    if os.path.isdir(SKILLS_DST):
-        shutil.rmtree(SKILLS_DST)
-    os.makedirs(SKILLS_DST)
+    with tempfile.TemporaryDirectory(prefix="lark-compat-") as compat_tmp:
+        preserved = []
+        for d in COMPAT_SKILLS:
+            existing = os.path.join(SKILLS_DST, d)
+            if os.path.isdir(existing):
+                shutil.copytree(existing, os.path.join(compat_tmp, d), symlinks=False)
+                preserved.append(d)
 
-    for d in lark:
-        shutil.copytree(os.path.join(SKILLS_SRC, d), os.path.join(SKILLS_DST, d), symlinks=False)
+        if os.path.isdir(SKILLS_DST):
+            shutil.rmtree(SKILLS_DST)
+        os.makedirs(SKILLS_DST)
+
+        for d in lark:
+            shutil.copytree(os.path.join(SKILLS_SRC, d), os.path.join(SKILLS_DST, d), symlinks=False)
+
+        for d in preserved:
+            target = os.path.join(SKILLS_DST, d)
+            if not os.path.exists(target):
+                shutil.copytree(os.path.join(compat_tmp, d), target, symlinks=False)
+
+    skill_dirs = sorted(d for d in os.listdir(SKILLS_DST)
+                        if d.startswith("lark-") and os.path.isdir(os.path.join(SKILLS_DST, d)))
+    for relpath in NORMALIZE_TRAILING_WHITESPACE:
+        path = os.path.join(SKILLS_DST, relpath)
+        if os.path.isfile(path):
+            normalize_trailing_whitespace(path)
     # drop junk
     for root, dirs, files in os.walk(SKILLS_DST):
         for fn in files:
             if fn == ".DS_Store":
                 os.remove(os.path.join(root, fn))
     injected = 0
-    for d in lark:
+    for d in skill_dirs:
         smd = os.path.join(SKILLS_DST, d, "SKILL.md")
         if os.path.isfile(smd) and inject(smd):
             injected += 1
 
-    update_readme(lark)
+    update_readme(skill_dirs)
 
     with open(PLUGIN_JSON, encoding="utf-8") as f:
         plugin_meta = json.load(f)
@@ -191,7 +229,8 @@ def main():
     # propagate plugin.json -> marketplace.json + root README via the single sync entry point
     subprocess.run(["bash", SYNC_SCRIPT], check=True, cwd=REPO_ROOT)
 
-    print(f"skills: {len(lark)}  banners injected: {injected}  "
+    print(f"upstream skills: {len(lark)}  total skills: {len(skill_dirs)}  "
+          f"banners injected: {injected}  "
           f"version: {old_version} -> {new_version}")
     print("done. next: git add plugins/lark .claude-plugin/marketplace.json README.md "
           "&& git commit && git push, then update the plugin in Cowork.")
