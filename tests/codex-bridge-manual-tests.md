@@ -1,14 +1,14 @@
 # codex-bridge Manual Test Checklist
 
-Last updated: 2026-07-05
-Plugin version: 0.3.2
+Last updated: 2026-12-07
+Plugin version: 0.3.3
 
 ## Prerequisites
 
 - Claude Code installed and working
 - codex-bridge plugin installed (verify: plugin directory exists at `plugins/codex-bridge/`)
 - OpenAI Codex CLI installed (`codex --version` returns a version number)
-- Codex CLI authenticated (`codex login` completed, valid API key configured)
+- Codex CLI authenticated (`codex login` completed)
 - A git repository with some code files (for review tests)
 - Terminal access for verifying script behavior
 
@@ -27,10 +27,10 @@ Plugin version: 0.3.2
 **Expected Result:**
 - Claude calls `codex --version` to verify installation
 - Claude reads relevant code files and composes a self-contained prompt
-- Claude runs `codex exec --sandbox read-only -o <tmpfile> "<composed prompt>"`
-- Claude reads the output file and presents the result in the format: "## Codex Response (model: ...)" followed by optional "## Claude's Analysis"
+- Claude runs `codex exec --sandbox read-only --ephemeral -o <tmpfile> "<composed prompt>"`
+- Claude reads the output file and presents the result under "## Codex Response", followed by optional "## Claude's Analysis"
 
-**Pass criteria:** Codex is invoked successfully, output is presented in structured format with model info
+**Pass criteria:** Codex is invoked successfully and output is presented in the expected structure
 **Status:** [ ] Not tested
 
 ---
@@ -48,7 +48,7 @@ Plugin version: 0.3.2
 **Expected Result:**
 - Claude detects uncommitted changes via `git status --short`
 - Claude collects diff via `git diff --stat` and `git diff --cached --stat`
-- Claude runs `codex review --uncommitted` or `codex review "<enriched prompt>"`
+- Claude runs `codex exec review --ephemeral -o <tmpfile> --uncommitted` or an enriched prompt without a conflicting scope flag
 - Review output is presented in structured format with "## Codex Review" and optional "## Claude's Analysis"
 
 **Pass criteria:** Review covers the uncommitted changes; both staged and unstaged diffs are considered
@@ -68,7 +68,7 @@ Plugin version: 0.3.2
 **Expected Result:**
 - Claude verifies `main` is a valid branch name via `git branch --list "main"`
 - Claude collects diff via `git diff --stat main...HEAD`
-- Claude runs `codex review --base main` (or with enriched prompt if conversation context exists)
+- Claude runs `codex exec review --ephemeral -o <tmpfile> --base main`, or an enriched prompt containing the branch diff without `--base`
 - Review output covers differences between current branch and `main`
 
 **Pass criteria:** Review scope is limited to changes between `main` and current branch
@@ -105,7 +105,7 @@ Plugin version: 0.3.2
 
 **Expected Result:**
 - Claude detects "NOT INSTALLED" from the dynamic context `!codex --version`
-- Claude displays a clear message: "Codex CLI is not installed. Run `npm install -g @openai/codex` to install, then `codex login` to configure your API key."
+- Claude displays a clear message: "Codex CLI is not installed. Run `npm install -g @openai/codex` to install, then `codex login` to authenticate."
 - Claude does NOT attempt to run `codex exec`
 
 **Pass criteria:** Clear installation instructions provided; no crash or cryptic error
@@ -216,7 +216,7 @@ Plugin version: 0.3.2
 - Claude detects empty uncommitted changes in pre-checks (Step 3 of codex-review.md)
 - Claude tells the user there are no uncommitted changes
 - Claude suggests specifying a branch or commit SHA (e.g., `/codex-bridge:codex-review main`)
-- Claude does NOT attempt to run `codex review --uncommitted`
+- Claude does NOT attempt to run `codex exec review --uncommitted`
 
 **Pass criteria:** Sensible message about no changes; helpful suggestion for alternative usage
 **Status:** [ ] Not tested

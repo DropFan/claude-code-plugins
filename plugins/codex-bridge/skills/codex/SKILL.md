@@ -8,6 +8,7 @@ description: >
   "让 codex 帮忙", "交给 codex", "codex 看一下", "换 codex 看看".
   Do NOT trigger on generic phrases like "get a second opinion", "review my code",
   "cross-model verification", "帮我看看代码", "再检查一下" unless the user explicitly mentions "codex".
+version: 0.3.3
 ---
 
 # Codex Bridge
@@ -16,8 +17,10 @@ Route user requests to the appropriate Codex command. Commands handle context co
 
 ## Safety
 
-- Default sandbox: `read-only`. Only use `workspace-write` on explicit user request.
-- Forbidden flags: `--dangerously-bypass-approvals-and-sandbox` (and its alias `--yolo`), `--full-auto`, `--sandbox danger-full-access`
+- General tasks default to `codex exec --sandbox read-only --ephemeral`.
+- Reviews use `codex exec review --ephemeral`; review scope flags cannot be combined with a custom prompt.
+- Only use `workspace-write` on explicit user request.
+- Forbidden flags: `--dangerously-bypass-approvals-and-sandbox` (and `--yolo`), `--dangerously-bypass-hook-trust`, `--full-auto`, and `--sandbox danger-full-access`.
 - Never pass secrets (API keys, tokens, passwords) in Codex prompts.
 
 ## Intent Classification & Routing

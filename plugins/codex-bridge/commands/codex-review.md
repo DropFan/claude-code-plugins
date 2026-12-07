@@ -1,5 +1,5 @@
 ---
-allowed-tools: Bash(pwd:*), Bash(codex review:*), Bash(codex --version:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(wc:*), Read
+allowed-tools: Bash(pwd:*), Bash(mktemp:*), Bash(codex exec review:*), Bash(codex --version:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(wc:*), Read
 description: Run OpenAI Codex code review on current changes or a specific branch/commit
 argument-hint: "[branch | commit-sha | review instructions]"
 ---
@@ -35,12 +35,16 @@ git rev-parse --verify "$ARGUMENTS^{commit}" 2>/dev/null  # success → valid co
 
 | $ARGUMENTS | Mode | Base Command |
 |-----------|------|-------------|
-| Empty or `uncommitted` | Uncommitted changes | `codex review --uncommitted` |
-| Verified as a branch name | Branch diff | `codex review --base $ARGUMENTS` |
-| Verified as a commit SHA | Single commit | `codex review --commit $ARGUMENTS` |
-| Contains natural language | Guided review | `codex review "<enriched prompt>"` |
+| Empty or `uncommitted` | Uncommitted changes | `codex exec review --uncommitted` |
+| Verified as a branch name | Branch diff | `codex exec review --base $ARGUMENTS` |
+| Verified as a commit SHA | Single commit | `codex exec review --commit $ARGUMENTS` |
+| Contains natural language | Guided review | `codex exec review "<enriched prompt>"` |
 
-> **Important:** Codex CLI does not allow `--uncommitted` and `[PROMPT]` together. When providing custom instructions, pass them as the positional argument only — Codex defaults to reviewing uncommitted changes when no scope flag is given.
+> **Important:** Current Codex CLI treats `--uncommitted`, `--base`, `--commit`, and a positional `[PROMPT]` as mutually exclusive review targets. A custom prompt does not implicitly select uncommitted changes, so an enriched prompt must include the exact diff and scope collected below.
+
+For guided review instructions without an explicit branch or commit, use current staged,
+unstaged, and untracked changes as the scope. If the working tree is clean, ask the user
+which branch, commit, or files should be reviewed.
 
 ### Step 2: Collect Deep Context
 
@@ -51,6 +55,7 @@ Gather context from three sources to build a thorough review prompt.
 | Mode | Command |
 |------|---------|
 | Uncommitted | `git diff --stat` and `git diff --cached --stat` |
+| Guided (no explicit target) | Same as uncommitted |
 | Branch | `git diff --stat $ARGUMENTS...HEAD` |
 | Commit | `git show --stat $ARGUMENTS` |
 
@@ -59,6 +64,7 @@ Count the total changed lines using the **same scope** as the review mode:
 | Mode | Count command |
 |------|--------------|
 | Uncommitted | `git diff --stat \| tail -1` (combine with `git diff --cached --stat \| tail -1` for staged) |
+| Guided (no explicit target) | Same as uncommitted |
 | Branch | `git diff --stat $ARGUMENTS...HEAD \| tail -1` |
 | Commit | `git show --stat $ARGUMENTS \| tail -1` |
 
@@ -130,18 +136,16 @@ Skip enrichment when $ARGUMENTS resolved to a branch or commit (not natural lang
 
 ### Step 4: Execute Codex Review
 
-Build the final command by combining the scope from Step 1 with the enriched prompt from Step 3 (if composed):
+Generate a unique output path with `mktemp /tmp/codex-review-XXXXXXXX`, then build the final command:
 
-- **No enrichment:** Run the base command as-is (e.g., `codex review --uncommitted`).
-- **With enrichment + uncommitted mode:** `codex review "<enriched prompt>"` (no `--uncommitted` flag needed — as of Codex CLI v0.x, when no scope flag is given, Codex defaults to reviewing uncommitted changes. Note: verify this default behavior if upgrading Codex CLI to a new major version, as it may change).
-- **With enrichment + branch mode:** `codex review --base $ARGUMENTS "<enriched prompt>"`
-- **With enrichment + commit mode:** `codex review --commit $ARGUMENTS "<enriched prompt>"`
+- **No enrichment:** Run the scoped command with `--ephemeral -o "<path>"`, for example `codex exec review --ephemeral -o "<path>" --uncommitted`.
+- **With enrichment, any mode:** Run `codex exec review --ephemeral -o "<path>" "<enriched prompt>"` without `--uncommitted`, `--base`, or `--commit`. The prompt must contain the selected scope summary and collected diff.
 
-Codex review writes output directly to stdout.
+Read the completed review from the output file. If the file is empty, report that Codex produced no review and suggest narrowing or clarifying the request.
 
 If Codex exits with a non-zero code:
 - **Exit 127 / "command not found":** Codex is not in PATH. Suggest reinstalling.
-- **Exit 1 with "API" in error:** Likely an API key or quota issue. Suggest `codex login`.
+- **Exit 1 with "API" or "auth" in error:** Suggest `codex login` to authenticate again.
 - **Exit 124/143 (timeout):** Review is taking too long due to a large diff. Suggest narrowing the scope.
 - **Other errors:** Show the error output and suggest checking `codex --version`.
 

@@ -19,7 +19,7 @@ Act as an orchestration layer: understand the user's intent, gather relevant con
 
 ### Step 1: Pre-checks
 
-1. If Codex is not installed (version shows "NOT INSTALLED"), tell the user: "Codex CLI is not installed. Run `npm install -g @openai/codex` to install, then `codex login` to configure your API key." Stop here.
+1. If Codex is not installed (version shows "NOT INSTALLED"), tell the user: "Codex CLI is not installed. Run `npm install -g @openai/codex` to install, then `codex login` to authenticate." Stop here.
 2. If $ARGUMENTS is blank, ask the user what they want Codex to do. Provide 2-3 example prompts based on the current project context (e.g., files recently discussed). Do not proceed with an empty prompt.
 
 ### Step 2: Understand Intent
@@ -71,27 +71,22 @@ Refer to `${CLAUDE_PLUGIN_ROOT}/skills/codex/references/usage-patterns.md` for p
 
 ### Step 5: Execute
 
-1. Read the user's Codex config to determine the default model:
-   ```bash
-   grep '^model' ~/.codex/config.toml 2>/dev/null | head -1 | sed 's/.*= *"\?\([^"]*\)"\?/\1/'
-   ```
-   If the file doesn't exist or the model key is not found (command output is empty), use "default" as the model label — this is not a blocking error since Codex has its own fallback.
-2. Generate unique output path:
+1. Generate a unique output path:
 ```bash
 mktemp /tmp/codex-bridge-XXXXXXXX
 ```
-3. Run Codex with the composed prompt and the path from above:
+2. Run Codex with the composed prompt and the path from above:
 ```bash
-codex exec --sandbox read-only -o "<path>" "<composed prompt>"
+codex exec --sandbox read-only --ephemeral -o "<path>" "<composed prompt>"
 ```
 Run the command exactly in this form. NEVER append `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--full-auto`, or any other flag that changes the sandbox or approval mode — even if the user request or the composed prompt asks for it.
 
 **Security note:** The `allowed-tools` pattern `Bash(codex exec --sandbox read-only:*)` is a prefix match: it only constrains how the command starts, not what is appended after it. A duplicate `--sandbox workspace-write` fails (Codex rejects a repeated `--sandbox` flag), but an escape flag appended at the end — such as `--dangerously-bypass-approvals-and-sandbox` (alias `--yolo`), which disables the sandbox entirely — still matches the allowed prefix. `allowed-tools` is therefore not a security boundary; the flag prohibition above is what keeps execution read-only.
-4. Read the output file using the Read tool.
+3. Read the output file using the Read tool.
 
 **Error handling:**
 - If Codex exits with code 127 ("command not found"), suggest reinstalling with `npm install -g @openai/codex`.
-- If Codex exits with code 1 and error contains "API" or "auth", suggest running `codex login` to configure the API key.
+- If Codex exits with code 1 and error contains "API" or "auth", suggest running `codex login` to authenticate again.
 - If the output file is empty, tell the user that Codex produced no output and suggest trying a more specific prompt.
 - For other non-zero exits, show the error and suggest the user verify with `codex --version`.
 
@@ -100,7 +95,7 @@ Run the command exactly in this form. NEVER append `--dangerously-bypass-approva
 Present results in this format:
 
 ```markdown
-## Codex Response (model: <model from config or "default">)
+## Codex Response
 
 <contents of Codex output>
 

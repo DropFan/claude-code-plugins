@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # codex-exec.sh — Wrapper for non-interactive Codex CLI execution
-# Usage: codex-exec.sh [--mode review|exec] [--sandbox read-only|workspace-write] [--model MODEL] [--dir DIR] [--timeout SECS] "<prompt>"
+# Usage: codex-exec.sh [--mode review|exec] [--sandbox read-only|workspace-write] [--model MODEL] [--dir DIR] [--timeout SECS] [--persist] "<prompt>"
 #
 # Examples:
 #   codex-exec.sh --mode exec --sandbox read-only "Analyze this codebase"
@@ -16,6 +16,7 @@ MODEL=""
 WORKDIR=""
 TIMEOUT=300
 OUTPUT_FILE=""
+EPHEMERAL=true
 EXTRA_ARGS=()
 PROMPT=""
 
@@ -30,6 +31,7 @@ Options:
   --dir DIR              Working directory for Codex
   --timeout SECS         Timeout in seconds (default: 300)
   --output FILE          Write last message to file
+  --persist              Keep the Codex session instead of using --ephemeral
   --uncommitted          (review mode) Review uncommitted changes
   --base BRANCH          (review mode) Review against branch
   --commit SHA           (review mode) Review specific commit
@@ -58,6 +60,7 @@ while [[ $# -gt 0 ]]; do
         --dir)          require_arg $# "$1"; WORKDIR="$2"; shift 2 ;;
         --timeout)      require_arg $# "$1"; TIMEOUT="$2"; shift 2 ;;
         --output)       require_arg $# "$1"; OUTPUT_FILE="$2"; shift 2 ;;
+        --persist)      EPHEMERAL=false; shift ;;
         --uncommitted)  EXTRA_ARGS+=("$1"); shift ;;
         --base|--commit|--title)
             require_arg $# "$1"; EXTRA_ARGS+=("$1" "$2"); shift 2 ;;
@@ -96,6 +99,11 @@ fi
 # Validate --sandbox (only allow safe values)
 if [[ "$SANDBOX" != "read-only" && "$SANDBOX" != "workspace-write" ]]; then
     echo "ERROR: --sandbox must be 'read-only' or 'workspace-write', got '$SANDBOX'" >&2
+    exit 1
+fi
+
+if [[ "$MODE" == "review" && "$SANDBOX" != "read-only" ]]; then
+    echo "ERROR: review mode is read-only; --sandbox workspace-write is not supported" >&2
     exit 1
 fi
 
@@ -141,18 +149,37 @@ fi
 # Validate review mode: check mutually exclusive scope flags
 if [[ "$MODE" == "review" ]]; then
     SCOPE_COUNT=0
+    HAS_COMMIT=false
+    HAS_TITLE=false
     SKIP_NEXT=false
     for arg in "${EXTRA_ARGS[@]}"; do
         if $SKIP_NEXT; then SKIP_NEXT=false; continue; fi
         case "$arg" in
             --uncommitted) SCOPE_COUNT=$((SCOPE_COUNT + 1)) ;;
-            --base|--commit) SCOPE_COUNT=$((SCOPE_COUNT + 1)); SKIP_NEXT=true ;;
+            --base) SCOPE_COUNT=$((SCOPE_COUNT + 1)); SKIP_NEXT=true ;;
+            --commit) SCOPE_COUNT=$((SCOPE_COUNT + 1)); HAS_COMMIT=true; SKIP_NEXT=true ;;
+            --title) HAS_TITLE=true; SKIP_NEXT=true ;;
         esac
     done
     if [[ $SCOPE_COUNT -gt 1 ]]; then
         echo "ERROR: --uncommitted, --base, and --commit are mutually exclusive" >&2
         exit 1
     fi
+    if [[ $SCOPE_COUNT -gt 0 && -n "$PROMPT" ]]; then
+        echo "ERROR: review scope flags cannot be combined with a custom prompt" >&2
+        exit 1
+    fi
+    if $HAS_TITLE && ! $HAS_COMMIT; then
+        echo "ERROR: --title requires --commit" >&2
+        exit 1
+    fi
+    if [[ $SCOPE_COUNT -eq 0 && -z "$PROMPT" ]]; then
+        echo "ERROR: review mode requires --uncommitted, --base, --commit, or a prompt" >&2
+        exit 1
+    fi
+elif [[ ${#EXTRA_ARGS[@]} -gt 0 ]]; then
+    echo "ERROR: review scope flags require --mode review" >&2
+    exit 1
 fi
 
 # Validate prompt for exec mode
@@ -162,31 +189,30 @@ if [[ "$MODE" == "exec" && -z "$PROMPT" ]]; then
 fi
 
 # Build command
-CMD=(codex)
+CMD=(codex exec)
+[[ -n "$WORKDIR" ]] && CMD+=(-C "$WORKDIR")
+[[ -n "$MODEL" ]] && CMD+=(-m "$MODEL")
+$EPHEMERAL && CMD+=(--ephemeral)
+
+# Auto-generate output file if not specified (use mktemp to avoid predictable paths)
+if [[ -z "$OUTPUT_FILE" ]]; then
+    OUTPUT_FILE="$(mktemp /tmp/codex-bridge-XXXXXXXX)"
+fi
+CMD+=(-o "$OUTPUT_FILE")
 
 if [[ "$MODE" == "review" ]]; then
     CMD+=(review)
     [[ ${#EXTRA_ARGS[@]} -gt 0 ]] && CMD+=("${EXTRA_ARGS[@]}")
     [[ -n "$PROMPT" ]] && CMD+=("$PROMPT")
 else
-    CMD+=(exec)
     CMD+=(--sandbox "$SANDBOX")
-    [[ -n "$MODEL" ]] && CMD+=(-m "$MODEL")
-    [[ -n "$WORKDIR" ]] && CMD+=(-C "$WORKDIR")
-
-    # Auto-generate output file if not specified (use mktemp to avoid predictable paths)
-    if [[ -z "$OUTPUT_FILE" ]]; then
-        OUTPUT_FILE="$(mktemp /tmp/codex-bridge-XXXXXXXX)"
-    fi
-    CMD+=(-o "$OUTPUT_FILE")
-
-    [[ ${#EXTRA_ARGS[@]} -gt 0 ]] && CMD+=("${EXTRA_ARGS[@]}")
     [[ -n "$PROMPT" ]] && CMD+=("$PROMPT")
 fi
 
 # Execute with timeout (compatible with macOS and Linux)
 echo "--- Codex Bridge ---"
 echo "Mode: $MODE | Sandbox: $SANDBOX | Timeout: ${TIMEOUT}s"
+if $EPHEMERAL; then echo "Session: ephemeral"; else echo "Session: persisted"; fi
 [[ -n "$MODEL" ]] && echo "Model: $MODEL" || echo "Model: (config.toml default)"
 echo "---"
 

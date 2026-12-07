@@ -5,7 +5,7 @@ Bridge [OpenAI Codex CLI](https://github.com/openai/codex) into Claude Code for 
 ## Prerequisites
 
 - [Codex CLI](https://github.com/openai/codex) installed: `npm install -g @openai/codex`
-- OpenAI API key configured: `codex login`
+- Codex authenticated with `codex login`
 - Working inside a git repository
 
 ## Commands
@@ -37,7 +37,7 @@ The **Codex Bridge** skill triggers when the user explicitly mentions "codex" â€
 
 | Pattern | Description | Sandbox |
 |---------|-------------|---------|
-| Code Review | Run `codex review` on changes | read-only |
+| Code Review | Run `codex exec review --ephemeral` on changes | read-only |
 | Second Opinion | Get Codex's take on a design decision | read-only |
 | Task Delegation | Delegate implementation to Codex | workspace-write (requires approval) |
 | Collaborative Generation | Claude designs, Codex implements | workspace-write (requires approval) |
@@ -49,7 +49,8 @@ See [usage-patterns.md](./skills/codex/references/usage-patterns.md) for detaile
 
 - Default sandbox mode is `read-only` â€” no file writes
 - `workspace-write` requires manual user approval
-- Dangerous flags (`--dangerously-bypass-approvals-and-sandbox`, `--full-auto`, `--sandbox danger-full-access`) are explicitly forbidden
+- One-shot bridge runs use `--ephemeral` so they do not create reusable Codex sessions
+- Dangerous flags (`--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--full-auto`, `--sandbox danger-full-access`) are explicitly forbidden
 - Users should avoid passing secrets (API keys, tokens, passwords) in Codex prompts
 
 ## License

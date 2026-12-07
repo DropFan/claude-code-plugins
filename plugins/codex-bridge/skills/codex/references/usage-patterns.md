@@ -9,33 +9,33 @@ Detailed prompt templates for each usage pattern. All examples use `--sandbox re
 ### Uncommitted Changes
 
 ```bash
-codex review --uncommitted
+codex exec review --ephemeral --uncommitted
 ```
 
 With focused review criteria (note: `--uncommitted` and `[PROMPT]` are mutually exclusive in Codex CLI):
 
 ```bash
-codex review "Focus on: 1) error handling completeness 2) potential race conditions 3) missing edge cases. Ignore formatting issues."
+codex exec review --ephemeral "Review the current staged, unstaged, and untracked changes. Focus on: 1) error handling completeness 2) potential race conditions 3) missing edge cases. Ignore formatting issues."
 ```
 
 ### Branch Diff
 
 ```bash
-codex review --base main
-codex review --base develop "Check for breaking API changes and backward compatibility"
+codex exec review --ephemeral --base main
+codex exec review --ephemeral "Review the changes from develop...HEAD. Check for breaking API changes and backward compatibility."
 ```
 
 ### Specific Commit
 
 ```bash
-codex review --commit abc1234
-codex review --commit HEAD "Evaluate for security implications"
+codex exec review --ephemeral --commit abc1234
+codex exec review --ephemeral "Review the changes introduced by HEAD and evaluate their security implications."
 ```
 
 ### With PR Title Context
 
 ```bash
-codex review --uncommitted --title "feat: add user authentication middleware"
+codex exec review --ephemeral --commit abc1234 --title "feat: add user authentication middleware"
 ```
 
 ## Pattern B: Second Opinion / Verification
@@ -43,7 +43,7 @@ codex review --uncommitted --title "feat: add user authentication middleware"
 ### Verify an Implementation Approach
 
 ```bash
-codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
+codex exec --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX \
   "Review the implementation in <file-path>. We chose <approach> because <reason>.
    Identify:
    1. Design issues or anti-patterns
@@ -55,7 +55,7 @@ codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
 ### Cross-validate a Design Decision
 
 ```bash
-codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
+codex exec --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX \
   "We are deciding between:
    - Option A: <description>
    - Option B: <description>
@@ -67,7 +67,7 @@ codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
 ### Verify Documentation Accuracy
 
 ```bash
-codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
+codex exec --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX \
   "Compare <doc-path> against the actual codebase.
    Flag: outdated information, missing sections, incorrect descriptions."
 ```
@@ -80,19 +80,19 @@ codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
 
 ```bash
 # Step 1: Read-only analysis
-codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
+codex exec --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX \
   "Analyze the codebase and propose how to implement <feature>.
    Output: file locations, function signatures, key design decisions."
 
 # Step 2: Implement (only after reviewing proposal)
-codex exec --sandbox workspace-write -C <project-dir> \
+codex exec --sandbox workspace-write --ephemeral -C <project-dir> \
   "Implement <feature> following this plan: <paste from step 1 or summarize>"
 ```
 
 ### Delegate Test Writing
 
 ```bash
-codex exec --sandbox workspace-write -C <project-dir> \
+codex exec --sandbox workspace-write --ephemeral -C <project-dir> \
   "Write unit tests for <file-path>.
    Requirements:
    - Follow existing test patterns in <test-file-path>
@@ -104,7 +104,7 @@ codex exec --sandbox workspace-write -C <project-dir> \
 ### Delegate Refactoring
 
 ```bash
-codex exec --sandbox workspace-write -C <project-dir> \
+codex exec --sandbox workspace-write --ephemeral -C <project-dir> \
   "Refactor <file-path>: extract <logic> into a separate function.
    Constraints: preserve all existing behavior, all tests must still pass."
 ```
@@ -119,7 +119,7 @@ codex exec --sandbox workspace-write -C <project-dir> \
 2. Delegate implementation of a specific section:
 
 ```bash
-codex exec --sandbox workspace-write -C <project-dir> \
+codex exec --sandbox workspace-write --ephemeral -C <project-dir> \
   "Based on the design at <doc-path>, implement the section titled '<section>'.
    Follow existing code patterns in the repo. Do not modify files outside <scope>."
 ```
@@ -131,7 +131,7 @@ codex exec --sandbox workspace-write -C <project-dir> \
 Run Codex review as a background check while Claude continues working:
 
 ```bash
-codex review --uncommitted "Review all changes for correctness and style"
+codex exec review --ephemeral "Review all staged, unstaged, and untracked changes for correctness and style."
 ```
 
 Claude reads the result afterward, addresses any issues found.
@@ -141,7 +141,7 @@ Claude reads the result afterward, addresses any issues found.
 ### Review Design Document
 
 ```bash
-codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
+codex exec --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX \
   "Review <doc-path>. Evaluate:
    1. Technical accuracy against the codebase
    2. Completeness — any missing scenarios?
@@ -152,7 +152,7 @@ codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
 ### Review API Specification
 
 ```bash
-codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
+codex exec --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX \
   "Review the OpenAPI spec at <spec-path>. Check:
    1. Naming consistency (snake_case for fields, plural resources)
    2. Missing error responses
@@ -180,7 +180,7 @@ Always include in the prompt:
 ### Output Format: Set Expectations
 
 ```bash
-codex exec --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX \
+codex exec --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX \
   "Analyze <target>. Provide:
    1. Summary (2-3 sentences)
    2. Issues (bulleted, with severity: high/medium/low)
@@ -201,8 +201,8 @@ model_reasoning_effort = "high"     # low / medium / high
 
 ```bash
 # Override model
-codex exec -m <other-model> --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX "<prompt>"
+codex exec -m <other-model> --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX "<prompt>"
 
 # Override reasoning effort
-codex exec -c 'model_reasoning_effort="medium"' --sandbox read-only -o /tmp/codex-bridge-XXXXXXXX "<prompt>"
+codex exec -c 'model_reasoning_effort="medium"' --sandbox read-only --ephemeral -o /tmp/codex-bridge-XXXXXXXX "<prompt>"
 ```
